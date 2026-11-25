@@ -1,28 +1,11 @@
-name: Build desktop app
+name: Build desktop app (Windows)
 
-# One runner per operating system, and every architecture from that runner.
-# Retina is pure Electron — no native modules, no frozen Python engine — so
-# nothing here needs a machine of its own architecture to build. Do NOT unify
-# this with Carino-PACS's six-leg per-arch matrix: that shape exists because
-# PyInstaller cannot cross-compile, and it drags in a system-fpm workaround
-# that this repo has no use for.
+# Only the Windows installer is built on GitHub now (2026-11-25): Linux and macOS are built on Carino's
+# own machines (.forgejo/workflows/release.yml) and arrive on GitHub with the release, when the tag is
+# published from Forgejo. This runs when that tag reaches GitHub and adds the installer to the same
+# release (made first, by whichever gets there first: this job or Forgejo's publish).
 #
-# Runners are PINNED rather than -latest. A floating label silently raises the
-# AppImage's glibc floor or moves a macOS major in the middle of a release
-# series, and neither of those should happen without review. macos-15 is the
-# arm64 image; the Intel dmg and zip are cross-built from it, which costs
-# nothing because there is no native code to compile.
-#
-# Signing is optional. Five secrets, all of them: leave them unset and the
-# build produces working, unsigned artifacts.
-#   CSC_LINK                     base64 .p12 (macOS or Windows)
-#   CSC_KEY_PASSWORD             its password
-#   APPLE_ID                     Apple ID for notarisation
-#   APPLE_APP_SPECIFIC_PASSWORD  app-specific password for that Apple ID
-#   APPLE_TEAM_ID                Apple Developer team id
-# There is no pull_request trigger, so a fork PR can never put any of them in
-# scope. That is the guard; the shell loop below is only for "configured but
-# empty".
+# Signing is optional. Secrets CSC_LINK (base64 .p12) and CSC_KEY_PASSWORD; unset = unsigned.
 
 on:
   workflow_dispatch: {}
@@ -61,20 +44,6 @@ jobs:
       # which is why win.artifactName has no ${arch}.
       matrix:
         include:
-          - os: ubuntu-24.04
-            expect: |
-              Carino-Retina-1.0.0-x86_64.AppImage
-              Carino-Retina-1.0.0-arm64.AppImage
-              Carino-Retina-1.0.0-x86_64.rpm
-              Carino-Retina-1.0.0-aarch64.rpm
-              Carino-Retina-1.0.0-amd64.deb
-              Carino-Retina-1.0.0-arm64.deb
-          - os: macos-15
-            expect: |
-              Carino-Retina-1.0.0-x64.dmg
-              Carino-Retina-1.0.0-arm64.dmg
-              Carino-Retina-1.0.0-x64.zip
-              Carino-Retina-1.0.0-arm64.zip
           - os: windows-2025
             expect: |
               Carino-Retina-Setup-1.0.0.exe
@@ -87,13 +56,6 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-
-      # rpmbuild for the .rpm target. Nothing else is needed: electron-builder
-      # ships its own fpm (so no fakeroot/dpkg-dev), and appimagetool creates
-      # without FUSE (FUSE is a runtime requirement on the end user's machine).
-      - name: Install Linux packaging tools
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y rpm
 
       - name: Install desktop dependencies
         working-directory: desktop
@@ -110,11 +72,8 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+          for v in CSC_LINK CSC_KEY_PASSWORD; do
             val="${!v}"
             if [ -n "$val" ]; then
               { echo "$v<<__EOF__"; printf '%s\n' "$val"; echo "__EOF__"; } >> "$GITHUB_ENV"
@@ -147,40 +106,11 @@ jobs:
           { echo "### ${{ matrix.os }}"; echo; echo '```'; ls -l desktop/dist; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $missing
 
-      # A signature that no longer matches the bundle is invisible on this
-      # list of files: the dmg is there, and on Apple Silicon the app inside
-      # it will not open. Check both architectures' signatures, then start the
-      # one this runner can run natively and make sure it stays up.
-      - name: Verify the macOS app is signed and starts
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          for app in desktop/dist/mac*/Carino-Retina.app; do
-            echo "--- $app"
-            codesign --verify --deep --strict --verbose=2 "$app"
-            codesign -dv "$app" 2>&1 | grep -E "Signature|Identifier|Format"
-          done
-          app=desktop/dist/mac-arm64/Carino-Retina.app
-          "$app/Contents/MacOS/Carino-Retina" & pid=$!
-          sleep 20
-          if kill -0 "$pid" 2>/dev/null; then
-            echo "app still running after 20 s"
-            kill "$pid"
-          else
-            st=0; wait "$pid" || st=$?; echo "app exited early with status $st"; exit 1
-          fi
-
       - uses: actions/upload-artifact@v7
         with:
           name: carino-retina-${{ matrix.os }}
           if-no-files-found: error
           path: |
-            desktop/dist/*.AppImage
-            desktop/dist/*.rpm
-            desktop/dist/*.deb
-            desktop/dist/*.dmg
-            desktop/dist/*.zip
             desktop/dist/*.exe
 
   release:

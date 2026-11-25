@@ -1,3 +1,5 @@
+# Forgejo CI (moved from .github/workflows/ci.yml, 2026-11-25): on the Beelink's runner, for every branch
+# pushed to Forgejo, so a branch is checked before it is merged. The job image (node:22-bookworm) has Node.
 name: CI
 
 # The cheap gate. desktop-build.yml only fires on tags and workflow_dispatch,
@@ -7,7 +9,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch: {}
 
@@ -20,12 +22,10 @@ permissions:
 
 jobs:
   lint:
-    runs-on: ubuntu-24.04
+    runs-on: docker
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: "22" }
+      - uses: actions/checkout@v4
 
       # vendor/ is third-party (pdf-lib) and is not ours to lint.
       # No depth limit: the three directories we do not own are pruned by name, so

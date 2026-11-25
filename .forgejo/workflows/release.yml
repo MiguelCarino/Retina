@@ -1,0 +1,121 @@
+name: release
+
+# Builds a release on Carino's own machines when a v* tag is pushed to Forgejo, and attaches every file to
+# the Forgejo release of that tag (ci/release-upload). Nothing goes to GitHub from here: check the
+# Forgejo release, then press publish with the tag (.forgejo/workflows/publish.yml). The Windows installer
+# is the one thing still built on GitHub (.github/workflows/desktop-build.yml, windows only), from that
+# published tag; it adds itself to the same GitHub release.
+#
+#   linux: the Beelink's runner (docker). Pure Electron, so the arm64 AppImage, rpm and deb cross-build here.
+#   macos: the Mac's runner (git/mac-runner in carino/beelink). Both the arm64 and the Intel dmg and zip:
+#          no native code, so the Intel ones cross-build on Apple Silicon. While the Mac sleeps this job
+#          waits for it; the Linux files are attached already.
+#
+# Signing is optional, as on GitHub: Forgejo secrets (carino org) CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID,
+# APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID. Unset = working, unsigned builds.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: docker
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # rpmbuild for the .rpm target; electron-builder brings its own fpm and appimagetool.
+      - name: Install Linux packaging tools
+        run: apt-get update -qq && apt-get install -y -qq rpm >/dev/null
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build
+        working-directory: desktop
+        run: npx --no-install electron-builder --linux --publish never --x64 --arm64
+
+      - name: Verify everything was built
+        shell: bash
+        run: |
+          missing=0
+          for f in Carino-Retina-1.0.0-x86_64.AppImage Carino-Retina-1.0.0-arm64.AppImage \
+                   Carino-Retina-1.0.0-x86_64.rpm Carino-Retina-1.0.0-aarch64.rpm \
+                   Carino-Retina-1.0.0-amd64.deb Carino-Retina-1.0.0-arm64.deb; do
+            if [ -f "desktop/dist/$f" ]; then echo "ok       $f"; else echo "MISSING  $f"; missing=1; fi
+          done
+          ls -l desktop/dist; exit $missing
+
+      - uses: https://git.carino.systems/ci/release-upload@v1
+        with:
+          files: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.rpm
+            desktop/dist/*.deb
+
+  macos:
+    runs-on: macos
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      # Only non-empty secrets are passed on: an empty CSC_LINK makes electron-builder fail instead of
+      # building unsigned.
+      - name: Configure code signing (only when secrets are set)
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            val="${!v}"
+            if [ -n "$val" ]; then
+              { echo "$v<<__EOF__"; printf '%s\n' "$val"; echo "__EOF__"; } >> "$GITHUB_ENV"
+              echo "signing: $v is set"
+            fi
+          done
+
+      # Both arch flags: without them only the runner's own architecture is built.
+      - name: Build
+        working-directory: desktop
+        run: npx --no-install electron-builder --mac --publish never --x64 --arm64
+
+      - name: Verify everything was built, signed, and that the app starts
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for f in Carino-Retina-1.0.0-x64.dmg Carino-Retina-1.0.0-arm64.dmg \
+                   Carino-Retina-1.0.0-x64.zip Carino-Retina-1.0.0-arm64.zip; do
+            if [ -f "desktop/dist/$f" ]; then echo "ok       $f"; else echo "MISSING  $f"; missing=1; fi
+          done
+          [ "$missing" = 0 ] || { ls -l desktop/dist; exit 1; }
+          for app in desktop/dist/mac*/Carino-Retina.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+          done
+          app=desktop/dist/mac-arm64/Carino-Retina.app
+          [ "$(uname -m)" = arm64 ] || app=desktop/dist/mac/Carino-Retina.app
+          "$app/Contents/MacOS/Carino-Retina" & pid=$!
+          sleep 20
+          if kill -0 "$pid" 2>/dev/null; then echo "app still running after 20 s"; kill "$pid"
+          else st=0; wait "$pid" || st=$?; echo "app exited early with status $st"; exit 1; fi
+
+      - uses: https://git.carino.systems/ci/release-upload@v1
+        with:
+          files: |
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
