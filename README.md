@@ -483,9 +483,12 @@ examination data never leave the machine, except the visits you explicitly send 
 the archive configured in Settings ▸ Archive.
 
 Builds come from the **Releases** page of
-[MiguelCarino/Retina](https://github.com/MiguelCarino/Retina/releases), produced by
-[`.github/workflows/desktop-build.yml`](.github/workflows/desktop-build.yml) — one
-runner per operating system, because electron-builder cannot cross-compile.
+[MiguelCarino/Retina](https://github.com/MiguelCarino/Retina/releases). A `v*` tag
+pushed to Forgejo builds Linux and macOS on Carino's own machines
+([`.forgejo/workflows/release.yml`](.forgejo/workflows/release.yml)); the Windows
+installer is built on a GitHub Windows runner
+([`.github/workflows/desktop-build.yml`](.github/workflows/desktop-build.yml)) once
+the tag is published there.
 
 | Platform | Files | Notes |
 | --- | --- | --- |
@@ -509,10 +512,43 @@ npm install
 npm run dist        # writes desktop/dist/
 ```
 
-> **Fedora / RHEL.** `sudo dnf install rpm-build dpkg fakeroot fuse-libs` — without
-> `rpm-build` the `.rpm` target fails and the other two still succeed, which reads
-> like a partial success and is not.
-> **Debian / Ubuntu.** `sudo apt install rpm fakeroot libfuse2`.
+### Dependencies per platform
+
+The website needs nothing: any current browser. The desktop app is Electron 31,
+which `npm install` downloads with electron-builder; nothing in it is compiled.
+
+| | Build the app | Run it |
+| --- | --- | --- |
+| **Linux** | Node 22 and npm; `rpmbuild` for the `.rpm` (electron-builder brings fpm and appimagetool). x64 and arm64 both build on one x64 machine | nothing for the `.deb` and `.rpm`; the AppImage needs FUSE 2, or `--appimage-extract-and-run` |
+| **macOS** | Apple's command line tools, Node 22; one Apple silicon Mac builds both the arm64 and the Intel files | nothing |
+| **Windows** | built natively on GitHub's `windows-2025` runner, not cross-built: Node 22 | nothing |
+
+Tests: Node 22 (`node tools/unit-tests.js`); `tools/browser-big-images.js` also
+needs Chromium. Remaking the icons needs `rsvg-convert` (see [The icon](#the-icon)).
+
+```bash
+# Fedora (on an Atomic desktop, inside a toolbox)
+sudo dnf install nodejs nodejs-npm rpm-build dpkg fakeroot fuse-libs librsvg2-tools
+# Debian / Ubuntu (Node 22 from nodejs.org if the distribution's is older;
+# libfuse2t64 in place of libfuse2 on Debian 13 and Ubuntu 24.04+)
+sudo apt install nodejs npm rpm fakeroot libfuse2 librsvg2-bin
+```
+
+Without `rpm-build` the `.rpm` target fails and the other two still succeed, which
+reads like a partial success and is not.
+
+On a Mac, with Homebrew only:
+
+```bash
+xcode-select --install          # Apple's compiler and linker
+brew install node
+```
+
+On Windows:
+
+```powershell
+winget install --id OpenJS.NodeJS.22 -e
+```
 
 ### The chart window
 `Tests` opens a second window and writes the eye chart into it. In the desktop
