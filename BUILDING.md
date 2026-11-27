@@ -17,13 +17,20 @@ there. The website itself has no build step.
 | Windows | x86-64 | `Carino-Retina-Setup-<v>.exe` | GitHub (published release, `windows-2025`, Node 22) | `desktop-build.yml` on GitHub |
 | Windows | Arm64 | `Carino-Retina-Setup-<v>.exe` | GitHub (published release, `windows-2025`, Node 22) | `desktop-build.yml` on GitHub |
 
-`<v>` is the `version` in `desktop/package.json` (now 1.0.0), not the tag. The Windows installer is one file for
-both architectures (NSIS given `--x64 --arm64`). No checksum file is made.
+`<v>` is the `version` in `desktop/package.json` (now 1.0.0); release.yml checks the tag is the same. The Windows
+installer is one file for both architectures (NSIS given `--x64 --arm64`). Each Forgejo job attaches
+`SHA256SUMS-<job>.sig`: its files' hashes with the version and channel, signed with Carino's build key.
+
+Testing builds: release.yml also builds `main` every night (09:00 UTC) when it has commits since the last
+one, and whenever it's started without a tag (`git/ci run Retina release.yml`). Each is the Forgejo
+pre-release `testing-<YYYYMMDD>.<run>`, `<v>` = the newest tag, then `+testing.<YYYYMMDD>.<run>`
+(`1.0.0+testing.20261127.12`), given to electron-builder on its command line, never committed. The newest
+five are kept. They have the Linux and macOS files only: no Windows installer, since they never go to GitHub.
 
 ## Release a version
 
-1. Set `version` in `desktop/package.json`, and the same version in the file lists of release.yml's two
-   "Verify" steps and desktop-build.yml's `expect` (they spell out `1.0.0`).
+1. Set `version` in `desktop/package.json`, and the same version in desktop-build.yml's `expect` (it spells
+   out `1.0.0`). release.yml's "Verify" steps take it from the tag.
 2. `git tag vX.Y.Z && git push origin vX.Y.Z` on Forgejo starts the release builds. A hyphen
    (`vX.Y.Z-rc1`) makes a pre-release. `git/ci runs Retina` shows the runs (git/ci is in carino/beelink). The
    `macos` job waits while the Mac's runner is offline; the Linux files are attached already.
@@ -31,9 +38,8 @@ both architectures (NSIS given `--x64 --arm64`). No checksum file is made.
    release `vX.Y.Z`. GitHub gets the tag and a release with every Forgejo file. That tag push on GitHub starts
    `desktop-build.yml`, which builds the Windows installer and adds it to the same GitHub release.
 
-Rebuilding a tag's files: release.yml's `workflow_dispatch` has no `tag` input, so `tag=vX.Y.Z` is not read.
-Run it on the tag itself, `git/ci run Retina release.yml vX.Y.Z` (the attach step needs a tag ref), or re-run
-the tag's run from its page in Forgejo. On GitHub, desktop-build.yml can be run by hand (Run workflow): from a
+Rebuilding a tag's files: `git/ci run Retina release.yml tag=vX.Y.Z`, or re-run the tag's run from its page
+in Forgejo. On GitHub, desktop-build.yml can be run by hand (Run workflow): from a
 `v*` tag it attaches the installer to that release, from a branch it only keeps it as a run artifact.
 
 ## Build by hand

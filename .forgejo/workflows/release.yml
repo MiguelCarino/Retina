@@ -6,6 +6,22 @@ name: release
 # is the one thing still built on GitHub (.github/workflows/desktop-build.yml, windows only), from that
 # published tag; it adds itself to the same GitHub release.
 #
+# The same jobs make the testing builds of main: every night when main has commits since the last one, and
+# whenever it's started by hand without a tag (git/ci run Retina release.yml). Each is a pre-release,
+# testing-<date>.<run>, version 1.0.0+testing.20261127.12 (the newest tag, then the date and run; rpm and dpkg
+# sort it before 1.0.1; 0.0.0+testing... while there is no tag); the newest five are kept. The plan job decides which (ci/release-upload, mode plan) and
+# makes the release; the others check out its tag. Testing builds have no Windows installer: that is built on
+# GitHub, and testing builds never go there (publish.yml takes v* tags only). Every job also attaches
+# SHA256SUMS-<job>.sig: its files' hashes, the version and the channel (testing, release or prerelease),
+# signed with Carino's build key (the org secret CARINO_BUILD_KEY).
+#
+# The version built is the plan's: a tag's must already be desktop/package.json's (checked), a testing build's
+# is given to electron-builder on its command line (-c.extraMetadata.version) and never committed. Not written
+# into desktop/package.json: electron-builder reads that file through semver.clean, which drops the +testing
+# part; extraMetadata is applied after it, so the files' names, the deb's and rpm's version and the app's own
+# package.json (app.getVersion) all carry the full version.
+#
+#   plan:  the Beelink (docker, python): a tag, a testing build, or nothing (no new commits since last night).
 #   linux: the Beelink's runner (docker). Pure Electron, so the arm64 AppImage, rpm and deb cross-build here.
 #   macos: the Mac's runner (git/mac-runner in carino/beelink). Both the arm64 and the Intel dmg and zip:
 #          no native code, so the Intel ones cross-build on Apple Silicon. While the Mac sleeps this job
@@ -17,18 +33,59 @@ name: release
 on:
   push:
     tags: ['v*']
+  schedule:
+    - cron: '0 9 * * *'   # 09:00 UTC; a testing build only when main has new commits
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'An existing tag to build again (v1.2.3); empty: a testing build of main'
+        required: false
+        default: ''
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event.inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: docker
+    timeout-minutes: 5
+    container:
+      image: python:3.12-slim-bookworm
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      channel: ${{ steps.plan.outputs.channel }}
+    steps:
+      - uses: https://git.carino.systems/ci/release-upload@v1
+        id: plan
+        with:
+          mode: plan
+          tag: ${{ github.event.inputs.tag }}
+          name: Carino Retina
+          version-file: desktop/package.json   # no v1.2.3 tag on Forgejo yet
+
   linux:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
     runs-on: docker
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: Check the tag is desktop/package.json's version
+        if: env.CHANNEL != 'testing'
+        shell: bash
+        run: |
+          have=$(node -p 'require("./desktop/package.json").version')
+          [ "$have" = "$VERSION" ] || { echo "::error::desktop/package.json says $have, the tag $TAG is $VERSION: bump it before tagging"; exit 1; }
 
       # rpmbuild for the .rpm target; electron-builder brings its own fpm and appimagetool.
       - name: Install Linux packaging tools
@@ -40,31 +97,50 @@ jobs:
 
       - name: Build
         working-directory: desktop
-        run: npx --no-install electron-builder --linux --publish never --x64 --arm64
+        run: npx --no-install electron-builder --linux --publish never --x64 --arm64 -c.extraMetadata.version="$VERSION"
 
       - name: Verify everything was built
         shell: bash
         run: |
           missing=0
-          for f in Carino-Retina-1.0.0-x86_64.AppImage Carino-Retina-1.0.0-arm64.AppImage \
-                   Carino-Retina-1.0.0-x86_64.rpm Carino-Retina-1.0.0-aarch64.rpm \
-                   Carino-Retina-1.0.0-amd64.deb Carino-Retina-1.0.0-arm64.deb; do
+          for f in Carino-Retina-$VERSION-x86_64.AppImage Carino-Retina-$VERSION-arm64.AppImage \
+                   Carino-Retina-$VERSION-x86_64.rpm Carino-Retina-$VERSION-aarch64.rpm \
+                   Carino-Retina-$VERSION-amd64.deb Carino-Retina-$VERSION-arm64.deb; do
             if [ -f "desktop/dist/$f" ]; then echo "ok       $f"; else echo "MISSING  $f"; missing=1; fi
           done
           ls -l desktop/dist; exit $missing
 
       - uses: https://git.carino.systems/ci/release-upload@v1
         with:
+          tag: ${{ env.TAG }}
+          version: ${{ env.VERSION }}
+          channel: ${{ env.CHANNEL }}
+          sign-key: ${{ secrets.CARINO_BUILD_KEY }}
           files: |
             desktop/dist/*.AppImage
             desktop/dist/*.rpm
             desktop/dist/*.deb
 
   macos:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
     runs-on: macos
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: Check the tag is desktop/package.json's version
+        if: env.CHANNEL != 'testing'
+        shell: bash
+        run: |
+          have=$(node -p 'require("./desktop/package.json").version')
+          [ "$have" = "$VERSION" ] || { echo "::error::desktop/package.json says $have, the tag $TAG is $VERSION: bump it before tagging"; exit 1; }
 
       - name: Install desktop dependencies
         working-directory: desktop
@@ -89,18 +165,20 @@ jobs:
             fi
           done
 
-      # Both arch flags: without them only the runner's own architecture is built.
+      # Both arch flags: without them only the runner's own architecture is built. A testing build's
+      # Info.plist carries the full version (CFBundleShortVersionString 1.0.0+testing...): not the three
+      # numbers Apple asks for, which only the App Store enforces.
       - name: Build
         working-directory: desktop
-        run: npx --no-install electron-builder --mac --publish never --x64 --arm64
+        run: npx --no-install electron-builder --mac --publish never --x64 --arm64 -c.extraMetadata.version="$VERSION"
 
       - name: Verify everything was built, signed, and that the app starts
         shell: bash
         run: |
           set -euo pipefail
           missing=0
-          for f in Carino-Retina-1.0.0-x64.dmg Carino-Retina-1.0.0-arm64.dmg \
-                   Carino-Retina-1.0.0-x64.zip Carino-Retina-1.0.0-arm64.zip; do
+          for f in Carino-Retina-$VERSION-x64.dmg Carino-Retina-$VERSION-arm64.dmg \
+                   Carino-Retina-$VERSION-x64.zip Carino-Retina-$VERSION-arm64.zip; do
             if [ -f "desktop/dist/$f" ]; then echo "ok       $f"; else echo "MISSING  $f"; missing=1; fi
           done
           [ "$missing" = 0 ] || { ls -l desktop/dist; exit 1; }
@@ -116,6 +194,10 @@ jobs:
 
       - uses: https://git.carino.systems/ci/release-upload@v1
         with:
+          tag: ${{ env.TAG }}
+          version: ${{ env.VERSION }}
+          channel: ${{ env.CHANNEL }}
+          sign-key: ${{ secrets.CARINO_BUILD_KEY }}
           files: |
             desktop/dist/*.dmg
             desktop/dist/*.zip
