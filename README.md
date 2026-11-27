@@ -490,6 +490,8 @@ installer is built on a GitHub Windows runner
 ([`.github/workflows/desktop-build.yml`](.github/workflows/desktop-build.yml)) once
 the tag is published there.
 
+Build instructions: [BUILDING.md](BUILDING.md).
+
 | Platform | Files | Notes |
 | --- | --- | --- |
 | macOS | `.dmg`, `.zip` | x64 and arm64 separately; unsigned (below) |
