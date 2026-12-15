@@ -29,6 +29,7 @@
        sends from its main process, so its page gets 'self' only. Not set on file://, where
        'self' matches nothing reliably and there is no archive path anyway. -->
   <script>
+  // @license magnet:?xt=urn:btih:3877d6d54b3accd4bc32f8a48bf32ebc0901502a&dn=mpl-2.0.txt MPL-2.0
   (function(){
     if(location.protocol==='file:')return;
     var arch='';
@@ -40,11 +41,13 @@
     document.head.appendChild(m);
     window.__retinaCsp={archiveOrigin:arch};
   })();
+  // @license-end
   </script>
   <!-- ===== Diagnostics =====
        Runs early (before the app) so it captures init errors too. If something looks
        wrong, open the console (F12), run  carinoDebug()  and paste the printed block. -->
   <script>
+  // @license magnet:?xt=urn:btih:3877d6d54b3accd4bc32f8a48bf32ebc0901502a&dn=mpl-2.0.txt MPL-2.0
   (function(){
     window.__carinoErrors=[];
     function push(o){window.__carinoErrors.push(o);if(window.__carinoErrors.length>30)window.__carinoErrors.shift();}
@@ -87,6 +90,7 @@
       try{console.info('Carino Retina — for support, run  carinoDebug()  in the console and paste the output.'+(window.__carinoErrors.length?(' ('+window.__carinoErrors.length+' error(s) captured)'):''));}catch(e){}
     },300);});
   })();
+  // @license-end
   </script>
   <!-- The shared navbar (it loads carino-clock.js itself), then the workspace/slice
        behaviour of carino-ui.css; both before carino-lang.js, which adds its button
@@ -105,6 +109,7 @@
        (shared across *.carino.systems) > localStorage > Gold & Black. -->
   <meta name="theme-color" content="#050505" id="carinoThemeColor">
   <script>
+  // @license magnet:?xt=urn:btih:3877d6d54b3accd4bc32f8a48bf32ebc0901502a&dn=mpl-2.0.txt MPL-2.0
   (function () {
     var d = document.documentElement, t = null;
     function pick(v) { return v === 'gold' ? 'gold' : (v === 'color' || v === 'colour') ? 'color' : null; }
@@ -117,6 +122,7 @@
     var meta = document.getElementById('carinoThemeColor');
     if (meta) meta.content = t === 'gold' ? '#050505' : (dark ? '#0e1420' : '#eef3fc');
   })();
+  // @license-end
   </script>
   <link href="fonts/carino-fonts.css" rel="stylesheet">
   <!-- Shared tokens and components first; the rules below only add to them. -->
@@ -906,6 +912,7 @@
 <!-- What this page must say: the navbar shows it in its About window. -->
 <div data-carino-about hidden>
   <p><span class="i18n">Runs in your browser. Nothing you add here is uploaded.</span> <span class="pl-also i18n">Images leave only for an archive you set up in Settings.</span></p>
+  <p><a href="jslicense.html" rel="jslicense" data-i18n>JavaScript licence information</a></p>
 </div>
 
   <!-- Retina's own controls. carino-navbar.js moves this node (ids and handlers intact)
@@ -1774,6 +1781,7 @@
 <script src="retina-aviso.js"></script>
 <script src="retina-preview.js"></script>
 <script>
+// @license magnet:?xt=urn:btih:3877d6d54b3accd4bc32f8a48bf32ebc0901502a&dn=mpl-2.0.txt MPL-2.0
 (function(){
   'use strict';
   const $=id=>document.getElementById(id);
@@ -7633,6 +7641,7 @@
     eyeFiles:{use:useGalleryImage,remove:removeGalleryImage,attachment:attachmentAction,render:renderEyeFiles,addGallery:addGalleryImage,loadPicked:loadPickedFile},
     rec:()=>encRec&&JSON.parse(JSON.stringify(encRec))};
 })();
+// @license-end
 </script>
 </body>
 </html>

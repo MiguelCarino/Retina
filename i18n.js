@@ -24,6 +24,7 @@
 
 const I18N = {
     es:{
+      'JavaScript licence information': 'Información de licencias de JavaScript',
       // Navbar greeting and overflow button (carino-navbar.js asks window.t)
       "Late shift.": "Turno nocturno.",
       "Good morning.": "Buenos días.",
@@ -738,6 +739,7 @@ const I18N = {
       'Download HTML':'Descargar HTML','Creating the PDF…':'Creando el PDF…','Could not create the PDF.':'No se pudo crear el PDF.','HTML preview':'Vista previa del HTML'
     },
     ja:{
+      'JavaScript licence information': 'JavaScriptのライセンス情報',
       // Navbar greeting and overflow button (carino-navbar.js asks window.t)
       "Late shift.": "夜勤お疲れさま。",
       "Good morning.": "おはようございます。",
@@ -1421,6 +1423,7 @@ const I18N = {
     }
     ,
     'pt-BR':{
+      'JavaScript licence information': 'Informações de licença do JavaScript',
       // Navbar greeting and overflow button (carino-navbar.js asks window.t)
       "Late shift.": "Turno da noite.",
       "Good morning.": "Bom dia.",
@@ -2135,6 +2138,7 @@ const I18N = {
       'Download HTML':'Baixar HTML','Creating the PDF…':'Criando o PDF…','Could not create the PDF.':'Não foi possível criar o PDF.','HTML preview':'Pré-visualização do HTML'
     },
     ru:{
+      'JavaScript licence information': 'Сведения о лицензиях JavaScript',
       // Navbar greeting and overflow button (carino-navbar.js asks window.t)
       "Late shift.": "Ночная смена.",
       "Good morning.": "Доброе утро.",
